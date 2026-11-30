@@ -24,6 +24,7 @@ var signingKey = AuthTokens.LoadKey(builder.Configuration);
 builder.Services.AddSingleton(sp => new AuthTokens(sp.GetRequiredService<IConfiguration>(), signingKey));
 builder.Services.AddSingleton<DatabaseInitializer>();
 builder.Services.AddHostedService<ResponseAnalysisWorker>();
+builder.Services.AddHostedService<RespondentRoleBackfill>();
 
 // Sign-in: POST /api/v1/auth/login returns a bearer token. Every other route needs one, except the Google Form webhook.
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>

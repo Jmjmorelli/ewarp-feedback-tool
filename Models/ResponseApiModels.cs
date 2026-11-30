@@ -31,11 +31,10 @@ public sealed record ResponseItemDto(
     DateTimeOffset? ExcludedAt = null,
     NamedReference? ExcludedBy = null);
 
-public sealed record GroupCountsDto(int Pm, int Sponsor, int Other);
-
 public sealed record StatusCountsDto(int Analyzed, int Pending);
 
-public sealed record ResponseFacetsDto(GroupCountsDto Group, StatusCountsDto Status);
+// Group: a count for every role in RespondentGroups.All.
+public sealed record ResponseFacetsDto(IReadOnlyDictionary<string, int> Group, StatusCountsDto Status);
 
 public sealed record ResponseListDto(IReadOnlyList<ResponseItemDto> Items, int Total, ResponseFacetsDto Facets);
 

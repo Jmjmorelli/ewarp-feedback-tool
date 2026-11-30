@@ -16,7 +16,7 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
         var order = query.Sort == "oldest" ? "r.submitted_at asc, r.id asc" : "r.submitted_at desc, r.id desc";
         var page = query.Limit is not null ? " limit @limit offset @offset" : query.Offset > 0 ? " offset @offset" : string.Empty;
         var sql = $"""
-            select r.id, r.survey_id, r.respondent_group, v.id, v.name, r.submitted_at,
+            select r.id, r.survey_id, coalesce(r.respondent_role,r.respondent_group), v.id, v.name, r.submitted_at,
                    r.likes, r.dislikes, r.wants, r.analyzed_at is not null,
                    r.included_in_analysis,r.exclusion_reason,r.excluded_at,u.id,u.name
             from responses r join vendors v on v.id = r.vendor_id left join users u on u.id=r.excluded_by_user_id
@@ -44,10 +44,10 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
 
         var groupWhere = BuildWhere(query, includeGroup: false, includeStatus: true);
         var statusWhere = BuildWhere(query, includeGroup: true, includeStatus: false);
-        var groups = await CountsAsync(connection, $"select r.respondent_group, count(*) from responses r {groupWhere.Sql} group by r.respondent_group", projectId, query, cancellationToken);
+        var groups = await CountsAsync(connection, $"select coalesce(r.respondent_role,r.respondent_group), count(*) from responses r {groupWhere.Sql} group by 1", projectId, query, cancellationToken);
         var statuses = await CountsAsync(connection, $"select case when r.analyzed_at is null then 'pending' else 'analyzed' end, count(*) from responses r {statusWhere.Sql} group by 1", projectId, query, cancellationToken);
         return new ResponseListDto(items, total, new ResponseFacetsDto(
-            new GroupCountsDto(Get(groups, "pm"), Get(groups, "sponsor"), groups.Where(g => g.Key is not ("pm" or "sponsor")).Sum(g => g.Value)),
+            RespondentGroups.All.ToDictionary(g => g, g => Get(groups, g)),
             new StatusCountsDto(Get(statuses, "analyzed"), Get(statuses, "pending"))));
     }
 
@@ -56,7 +56,7 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
         await using var connection = await OpenAsync(cancellationToken);
         if (!await ProjectExistsAsync(connection, projectId, cancellationToken)) return null;
         const string sql = """
-            select r.id, r.survey_id, r.respondent_group, v.id, v.name, r.submitted_at, r.likes, r.dislikes, r.wants,
+            select r.id, r.survey_id, coalesce(r.respondent_role,r.respondent_group), v.id, v.name, r.submitted_at, r.likes, r.dislikes, r.wants,
                    r.analyzed_at is not null, s.id, s.name, coalesce(r.analysis_error like 'reread:%', false), sub.answers::text,
                    r.included_in_analysis,r.exclusion_reason,r.excluded_at,u.id,u.name
             from responses r join vendors v on v.id = r.vendor_id join surveys s on s.id = r.survey_id
@@ -121,7 +121,7 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
         if (!string.IsNullOrWhiteSpace(q.Q)) clauses.Add("(r.likes ilike @search or r.dislikes ilike @search or r.wants ilike @search)");
         if (q.From is not null) clauses.Add("r.submitted_at >= @from");
         if (q.To is not null) clauses.Add("r.submitted_at < @toExclusive");
-        if (includeGroup && !string.IsNullOrWhiteSpace(q.Group)) clauses.Add("(r.respondent_group = @group or r.respondent_role = @group)");
+        if (includeGroup && !string.IsNullOrWhiteSpace(q.Group)) clauses.Add("coalesce(r.respondent_role,r.respondent_group)=@group");
         return new WhereClause(string.Join(" and ", clauses));
     }
     private static NpgsqlCommand CreateCommand(NpgsqlConnection c, string sql, string projectId, ResponseListQuery q)

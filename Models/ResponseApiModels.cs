@@ -29,7 +29,8 @@ public sealed record ResponseItemDto(
     bool IncludedInAnalysis = true,
     string? ExclusionReason = null,
     DateTimeOffset? ExcludedAt = null,
-    NamedReference? ExcludedBy = null);
+    NamedReference? ExcludedBy = null,
+    string? RespondentName = null); // admins only: the survey's "Full Name" answer
 
 public sealed record StatusCountsDto(int Analyzed, int Pending);
 
@@ -56,7 +57,8 @@ public sealed record ResponseDetailDto(
     string? ExclusionReason = null,
     DateTimeOffset? ExcludedAt = null,
     NamedReference? ExcludedBy = null,
-    IReadOnlyList<ResponseAnswerSectionDto>? Sections = null); // every answer, by section, for the response page
+    IReadOnlyList<ResponseAnswerSectionDto>? Sections = null, // every answer, by section, for the response page
+    string? RespondentName = null); // admins only: the survey's "Full Name" answer
 
 public sealed class ResponseListQuery
 {

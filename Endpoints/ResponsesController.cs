@@ -15,7 +15,7 @@ public sealed class ResponsesController(IResponseRepository responses, IConfigur
     {
         var error = Validate(query); if (error is not null) return BadRequest(Error(error));
         if (query.IncludeExcluded && !User.IsInRole(Roles.Admin)) return Forbid();
-        var result = await responses.ListAsync(projectId, query, cancellationToken);
+        var result = await responses.ListAsync(projectId, query, includeNames: User.IsInRole(Roles.Admin), cancellationToken);
         return result is null ? NotFound(NotFoundError("Project was not found.")) : Ok(result);
     }
 
@@ -23,7 +23,7 @@ public sealed class ResponsesController(IResponseRepository responses, IConfigur
     public async Task<IActionResult> Get(string projectId, string responseId, bool includeExcluded, CancellationToken cancellationToken)
     {
         if (includeExcluded && !User.IsInRole(Roles.Admin)) return Forbid();
-        var result = await responses.GetAsync(projectId, responseId, includeExcluded, cancellationToken);
+        var result = await responses.GetAsync(projectId, responseId, includeExcluded, includeNames: User.IsInRole(Roles.Admin), cancellationToken);
         return result is null ? NotFound(NotFoundError("Project or response was not found.")) : Ok(result);
     }
 

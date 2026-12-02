@@ -43,6 +43,17 @@ public static class SurveyAnswerExtractor
     private static readonly string[] NameQuestions = ["full name", "name", "your name"];
     private static readonly string[] ContactWords = ["email", "phone"];
 
+    // Who answered, from the "Full Name" question (or "Name"/"Your name"); null when the form didn't ask.
+    // Only ever returned to admins (see ResponsesController).
+    public static string? RespondentName(string answersJson)
+    {
+        using var doc = JsonDocument.Parse(answersJson);
+        foreach (var answer in EnumerateLeafAnswers(doc.RootElement))
+            if (NameQuestions.Contains(answer.Question.Trim().ToLowerInvariant()) && Text(answer.Value) is { Length: > 0 } name)
+                return name;
+        return null;
+    }
+
     // Every answer in the submission except likes / dislikes / wants (already on the response), names, contact details
     // and blanks, in the survey's order. Newer surveys (e.g. the role-based one) keep most feedback in these.
     public static IReadOnlyList<ResponseAnswerDto> OtherAnswers(string answersJson)

@@ -6,7 +6,7 @@ namespace FeedbackTool.Data;
 
 public sealed class ResponseRepository(IConfiguration configuration) : IResponseRepository
 {
-    public async Task<ResponseListDto?> ListAsync(string projectId, ResponseListQuery query, CancellationToken cancellationToken)
+    public async Task<ResponseListDto?> ListAsync(string projectId, ResponseListQuery query, bool includeNames, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(cancellationToken);
         if (!await ProjectExistsAsync(connection, projectId, cancellationToken)) return null;
@@ -18,8 +18,10 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
         var sql = $"""
             select r.id, r.survey_id, coalesce(r.respondent_role,r.respondent_group), v.id, v.name, r.submitted_at,
                    r.likes, r.dislikes, r.wants, r.analyzed_at is not null,
-                   r.included_in_analysis,r.exclusion_reason,r.excluded_at,u.id,u.name
+                   r.included_in_analysis,r.exclusion_reason,r.excluded_at,u.id,u.name,
+                   case when @includeNames then sub.answers::text end
             from responses r join vendors v on v.id = r.vendor_id left join users u on u.id=r.excluded_by_user_id
+            left join survey_submissions sub on sub.id = r.raw_submission_id
             {where.Sql}
             order by {order}{page};
             """;
@@ -27,6 +29,7 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
         var ids = new List<string>();
         await using (var command = CreateCommand(connection, sql, projectId, query))
         {
+            command.Parameters.AddWithValue("includeNames", includeNames);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -36,7 +39,8 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
                     reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetBoolean(9), Array.Empty<ResponseMentionDto>(),
                     reader.GetBoolean(10), reader.IsDBNull(11) ? null : reader.GetString(11),
                     reader.IsDBNull(12) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(12),
-                    reader.IsDBNull(13) ? null : new NamedReference(reader.GetString(13), reader.GetString(14))));
+                    reader.IsDBNull(13) ? null : new NamedReference(reader.GetString(13), reader.GetString(14)),
+                    reader.IsDBNull(15) ? null : SurveyAnswerExtractor.RespondentName(reader.GetString(15))));
             }
         }
         var mentions = await GetMentionsAsync(connection, ids, cancellationToken);
@@ -51,7 +55,7 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
             new StatusCountsDto(Get(statuses, "analyzed"), Get(statuses, "pending"))));
     }
 
-    public async Task<ResponseDetailDto?> GetAsync(string projectId, string responseId, bool includeExcluded, CancellationToken cancellationToken)
+    public async Task<ResponseDetailDto?> GetAsync(string projectId, string responseId, bool includeExcluded, bool includeNames, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(cancellationToken);
         if (!await ProjectExistsAsync(connection, projectId, cancellationToken)) return null;
@@ -76,7 +80,8 @@ public sealed class ResponseRepository(IConfiguration configuration) : IResponse
             reader.IsDBNull(13) ? [] : SurveyAnswerExtractor.OtherAnswers(reader.GetString(13)), reader.GetBoolean(14),
             reader.IsDBNull(15) ? null : reader.GetString(15), reader.IsDBNull(16) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(16),
             reader.IsDBNull(17) ? null : new NamedReference(reader.GetString(17), reader.GetString(18)),
-            reader.IsDBNull(13) ? [] : SurveyAnswerExtractor.Sections(reader.GetString(13), reader.GetString(6), reader.GetString(7), reader.GetString(8)));
+            reader.IsDBNull(13) ? [] : SurveyAnswerExtractor.Sections(reader.GetString(13), reader.GetString(6), reader.GetString(7), reader.GetString(8)),
+            includeNames && !reader.IsDBNull(13) ? SurveyAnswerExtractor.RespondentName(reader.GetString(13)) : null);
         await reader.CloseAsync();
         const string mentionsSql = """
             select f.id, f.name, m.kind,
